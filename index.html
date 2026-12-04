@@ -234,7 +234,7 @@ const MAXRETRY=3;
 function maxR(id){const b=id&&findBook(id);return (b&&b.retry)||MAXRETRY}
 function shufCh(items,bookId){const b=bookId&&findBook(bookId);if(!b||!b.shufChoices)return items;return items.map(x=>{if(!x.choices||x.kind==="fill")return x;const a=x.choices[x.answer],ch=shuffle(x.choices.slice());return Object.assign({},x,{choices:ch,answer:ch.indexOf(a)})})}
 /* 앱 버전 표시·자동 새로고침 (2026-10-15): 홈 화면 맨 아래 작은 글씨. 앱이 켜진 채로 새 버전이 올라오면 홈 화면으로 돌아올 때 새로고침 */
-const BUILD="2026-11-26c";
+const BUILD="2026-12-04a";
 async function checkBuild(){try{const r=await fetch("index.html?b="+Date.now(),{cache:"no-store"});const t=await r.text();const m=t.match(/const BUILD="([^"]+)"/);
   if(m&&m[1]!==BUILD&&S.view!=="quiz"&&S.view!=="cards"&&S.view!=="diary"&&S.view!=="omr"){toast("새 버전으로 바꿔요");setTimeout(()=>location.reload(),900)}}catch(e){}}
 /* 화면 이탈 기록 (2026-10-13): 시험 중 다른 앱·홈 화면으로 나가면 횟수·시간을 남김. 1초 미만은 무시 */
@@ -516,18 +516,27 @@ let MOCK=null,mockLoading=null;
 function loadMock(){if(MOCK)return Promise.resolve(MOCK);if(mockLoading)return mockLoading;
   mockLoading=fetch("mock.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw new Error("load");return r.json()}).then(j=>{MOCK=j;mockLoading=null;return j}).catch(e=>{mockLoading=null;throw e});return mockLoading}
 function mockKeyArr(s){const C={"①":1,"②":2,"③":3,"④":4,"⑤":5},a=[];for(const ch of String(s||""))if(C[ch])a.push(C[ch]);else if(ch>="1"&&ch<="5")a.push(Number(ch));return a}
-function mockGradeName(g){const x=MOCK_GRADES.find(y=>y[0]===g);return x?x[1]:g}
-function mockRounds(g){const G=MOCK&&(MOCK.grades||{})[g];const out=[];for(let no=1;no<=16;no++){const r=(G&&G.rounds&&G.rounds[no])||{};const key=mockKeyArr(r.key);
+/* 내신 모의고사 OMR (2026-12-04): mock.json grades에 {naesin:true, school:<학교 id>, grade:1|2|3, name, rounds}로 넣으면 모의고사 탭이 아니라
+   내신 탭(그 학교·학년)에 회차 목록이 나옴. 회차마다 pts:[문항별 배점]을 주면 배점 합으로 채점(학교 시험처럼 문항마다 3·4·5점). */
+function mockG(g){return (MOCK&&(MOCK.grades||{})[g])||null}
+function mockIsN(g){const G=mockG(g);return !!(G&&G.naesin)}
+function naesinMockGrades(school,grade){if(!MOCK)return [];return Object.keys(MOCK.grades||{}).filter(k=>{const G=MOCK.grades[k];return G&&G.naesin&&G.school===school&&Number(G.grade)===Number(grade)})}
+function mockGradeName(g){const x=MOCK_GRADES.find(y=>y[0]===g);if(x)return x[1];const G=mockG(g);return G&&G.name?G.name:g}
+function mockRounds(g){const G=MOCK&&(MOCK.grades||{})[g];const out=[];
+  const last=G&&G.naesin?Object.keys(G.rounds||{}).map(Number).filter(x=>x>0).reduce((a,x)=>Math.max(a,x),0):16;
+  for(let no=1;no<=last;no++){const r=(G&&G.rounds&&G.rounds[no])||{};const key=mockKeyArr(r.key);
   const st=Number(r.start)||1;   /* 첫 문항 번호(독해만 보는 회차는 18) */
-  out.push({g,no,id:g+"-"+no,title:r.title||"",key,n:key.length,start:st,three:(r.three||[]).map(Number).filter(x=>x>=st&&x<st+key.length),listen:key.length?(r.listen!=null?Number(r.listen):(key.length===45?17:0)):0})}return out}
-function mockRound(id){const [g,no]=String(id).split("-");return mockRounds(g)[Number(no)-1]||null}
+  const pts=Array.isArray(r.pts)&&r.pts.length===key.length?r.pts.map(Number):null;
+  out.push({g,no,id:g+"-"+no,naesin:!!(G&&G.naesin),title:r.title||"",key,n:key.length,start:st,pts,three:(r.three||[]).map(Number).filter(x=>x>=st&&x<st+key.length),listen:key.length?(r.listen!=null?Number(r.listen):(key.length===45?17:0)):0})}return out}
+function mockRound(id){id=String(id);const i=id.lastIndexOf("-");if(i<1)return null;return mockRounds(id.slice(0,i))[Number(id.slice(i+1))-1]||null}
+function mockKind(r){return r&&r.naesin?"내신":"모의고사"}
 function mockHk(r){return "mock-"+r.g+"/r"+String(r.no).padStart(2,"0")}
-function mockLabel(r){return `${mockGradeName(r.g)} 모의고사 ${r.no}회`}
+function mockLabel(r){return r.naesin?`${mockGradeName(r.g)} ${r.no}회`:`${mockGradeName(r.g)} 모의고사 ${r.no}회`}
 function mockRec(r){const h=lsGet(stuKey("hist"),{})[mockHk(r)];if(!h||!h.mock||!h.at)return null;
   const id=S.me.id||S.me.name,up=RESETS.filter(x=>x&&x.mock===r.id&&(x.id===id||x.id===S.me.name)&&x.upto).reduce((a,x)=>Math.max(a,Date.parse(x.upto)||0),0);
   return up&&Date.parse(h.at)<up?null:h}
-function mockGrade(r,ans){const t3=new Set(r.three),has3=r.three.length>0;let sc=0,mx=0,c=0,lc=0;const wrong=[];
-  for(let i=0;i<r.n;i++){const no=r.start+i,p=has3?(t3.has(no)?3:2):1,ok=ans[i]===r.key[i];mx+=p;if(ok){sc+=p;c++;if(i<r.listen)lc++}else wrong.push(no)}
+function mockGrade(r,ans){const t3=new Set(r.three),has3=r.three.length>0||!!r.pts;let sc=0,mx=0,c=0,lc=0;const wrong=[];
+  for(let i=0;i<r.n;i++){const no=r.start+i,p=r.pts?r.pts[i]:has3?(t3.has(no)?3:2):1,ok=ans[i]===r.key[i];mx+=p;if(ok){sc+=p;c++;if(i<r.listen)lc++}else wrong.push(no)}
   return {score:has3?sc:(r.n?Math.round(c*100/r.n):0),max:has3?mx:100,scaled:!has3,correct:c,total:r.n,lc,lt:r.listen,rc:c-lc,rt:r.n-r.listen,wrong}}
 function mockScore(g){return g.scaled?`환산 ${g.score}점`:g.max===100?`${g.score}점`:`${g.score}/${g.max}점`}
 function mockDraft(r){const a=lsGet(stuKey("mockans_"+r.id),[]);const out=[];for(let i=0;i<r.n;i++)out.push(Number(a[i])||0);return out}
@@ -536,7 +545,7 @@ function mockAtTxt(iso){const d=new Date(iso);return `${d.getMonth()+1}/${d.getD
 function mockDoneOn(days){if(!S.me)return [];const h=lsGet(stuKey("hist"),{}),out=[];
   Object.keys(h).forEach(k=>{const e=h[k];if(!e||!e.mock||!e.at||!days.includes(ymd(new Date(e.at))))return;const r=mockRound(e.mock.id);if(!r||!mockRec(r))return;out.push({r,h:e,g:e.mock})});
   return out.sort((a,b)=>a.h.at<b.h.at?-1:1)}
-function mockLines(x){const g=x.g,L=[`■ 모의고사 · ${mockLabel(x.r)}${x.r.title?` (${x.r.title})`:""}`];
+function mockLines(x){const g=x.g,L=[`■ ${mockKind(x.r)} · ${mockLabel(x.r)}${x.r.title?` (${x.r.title})`:""}`];
   L.push(`  ${mockScore(g)} (${g.correct}/${g.total}문항)${g.lt?` · 듣기 ${g.lc}/${g.lt} · 독해 ${g.rc}/${g.rt}`:""}`);
   L.push(g.wrong.length?`  틀린 번호: ${g.wrong.join(", ")}`:"  모두 맞았어요!");
   if(g.away)L.push(`  ⚠ OMR 입력 중 ${awayTxt(g.away,g.awaySec||0)}${g.auto?" → 자동 제출":""}`);return L}
@@ -547,11 +556,18 @@ function mockTab(){
   const bar=`<div class="panel"><label class="lbl">학년 고르기</label><div class="chips" role="tablist">${MOCK_GRADES.map(x=>`<button class="chip" role="tab" data-act="mgrade" data-v="${x[0]}" aria-pressed="${g===x[0]}" aria-selected="${g===x[0]}">${x[1]}</button>`).join("")}</div>
     <p class="muted small">종이 시험을 다 본 뒤 OMR에 답을 칠해 제출해요. <b style="color:var(--ink)">회차마다 한 번만</b> 낼 수 있어요.</p></div>`;
   if(!g)return bar;
-  return bar+`<div class="units">${mockRounds(g).map(r=>{const h=r.n&&mockRec(r),dr=r.n&&!h?mockDraft(r).filter(Boolean).length:0;
+  return bar+mockUnits(g);
+}
+function mockUnits(g){
+  return `<div class="units">${mockRounds(g).map(r=>{const h=r.n&&mockRec(r),dr=r.n&&!h?mockDraft(r).filter(Boolean).length:0;
     return r.n?`<button class="unit" data-act="omr" data-v="${r.id}"><span class="name">${r.no}회${r.title?` <span class="muted small">${esc(r.title)}</span>`:""}</span>
       <span class="cnt">${h?mockAtTxt(h.at):dr?dr+"개 칠함":r.n+"문항"}</span>${h?`<span class="badge ok">${esc(mockScore(h.mock))}</span>`:`<span class="badge none">안 봄</span>`}</button>`
     :`<div class="unit" style="opacity:.55"><span class="name">${r.no}회</span><span class="cnt">정답 준비 중</span></div>`}).join("")}</div>`;
 }
+function naesinMockBox(school,grade){
+  if(!MOCK){loadMock().then(()=>{if(S.view==="home"&&S.tab==="naesin")render()}).catch(()=>{});return ""}
+  return naesinMockGrades(school,grade).map(g=>{const G=mockG(g);return `<div class="panel"><h2>${esc(G.name||"")} <span class="mark">OMR</span></h2>
+    ${G.desc?`<p class="muted small">${esc(G.desc)}</p>`:""}<p class="muted small">종이 시험지를 다 푼 뒤 OMR에 답을 칠해 제출해요. <b style="color:var(--ink)">회차마다 한 번만</b> 낼 수 있어요.</p></div>`+mockUnits(g)}).join("")}
 function omrRows(n,listen,ansArr,opt){opt=opt||{};let h="";const st=opt.start||1;
   for(let i=0;i<n;i++){
     if(listen&&(i===0||i===listen))h+=`<div class="omr-sec">${i===0?`듣기 ${st}~${st+listen-1}번`:`독해 ${st+listen}~${st+n-1}번`}</div>`;
@@ -562,8 +578,8 @@ function omrRows(n,listen,ansArr,opt){opt=opt||{};let h="";const st=opt.start||1
   return `<div class="omr">${h}</div>`}
 function vOmr(){
   const r=MOCK&&mockRound(S.omr&&S.omr.id);if(!r||!r.n){S.view="home";return vHome()}
-  const back=`<button class="ghost" data-act="mockback" style="align-self:flex-start">← 모의고사 목록</button>`;
-  const head=`<div class="stack"><p class="muted small">${r.n}문항${r.start>1?` (${r.start}~${r.start+r.n-1}번)`:""}${r.listen?` (듣기 ${r.listen} · 독해 ${r.n-r.listen})`:""}${r.title?" · "+esc(r.title):""}</p><h1>${esc(mockLabel(r))}</h1></div>`;
+  const back=`<button class="ghost" data-act="mockback" style="align-self:flex-start">← ${r.naesin?"내신":"모의고사"} 목록</button>`;
+  const head=`<div class="stack"><p class="muted small">${r.n}문항${r.pts?` · ${r.pts.reduce((a,x)=>a+x,0)}점 만점(문항마다 배점 다름)`:""}${r.start>1?` (${r.start}~${r.start+r.n-1}번)`:""}${r.listen?` (듣기 ${r.listen} · 독해 ${r.n-r.listen})`:""}${r.title?" · "+esc(r.title):""}</p><h1>${esc(mockLabel(r))}</h1></div>`;
   const h=mockRec(r);
   if(h){const g=h.mock,ans=String(g.ans||"").split("").map(Number);
     return header()+back+head+`<div class="panel today-head"><p class="muted small">${esc(S.me.name)} · ${mockAtTxt(h.at)} 제출</p>
@@ -610,7 +626,7 @@ function mockSubmit(id,auto){
   const ans=mockDraft(r),g=mockGrade(r,ans),at=new Date().toISOString(),pct=g.scaled?g.score:Math.round(g.score*100/g.max);
   const aw=omrAway(r);g.id=r.id;g.ans=ans.join("");g.away=aw.n||0;g.awaySec=aw.sec||0;if(auto)g.auto=true;
   const hs=lsGet(stuKey("hist"),{});hs[mockHk(r)]={pct,pass:true,at,mock:g};lsSet(stuKey("hist"),hs);
-  if(useApi()){const ob=outbox();ob.push({at,type:"모의고사",mock:true,bookName:mockLabel(r)+(r.title?` (${r.title})`:""),unitName:mockScore(g),
+  if(useApi()){const ob=outbox();ob.push({at,type:r.naesin?"내신 모의고사":"모의고사",mock:true,bookName:mockLabel(r)+(r.title?` (${r.title})`:""),unitName:mockScore(g),
     pct,pass:true,correct:g.correct,total:g.total,wrong:(g.wrong.length?["틀린 번호 "+g.wrong.join(", ")]:[]).concat(auto?["화면 이탈로 자동 제출"]:[]),wrongN:g.wrong.length,
     away:g.away,awaySec:g.awaySec});lsSet(stuKey("outbox"),ob.slice(-200))}
   try{localStorage.removeItem(stuKey("mockans_"+r.id));localStorage.removeItem(stuKey("mockact"))}catch(e){}
@@ -780,7 +796,7 @@ function vToday(){
       ${rk?`<div class="small" style="color:var(--pend)"><b>눌러서 틀린 문제·해설 보기 ›</b></div>`:""}</div>
       <span class="badge ${x.passed?"ok":x.final?"pend":"bad"}">${x.passed?"통과":x.final?"조교 확인":"재시험 중"}</span></${rk?"button":"div"}>`}).join("")}</div>`
   :mk.length?"":`<div class="panel"><div class="empty">오늘 본 시험이 아직 없어요.</div></div>`}
-  ${mk.length?`<div class="units">${mk.map(x=>`<button data-act="omr" data-v="${esc(x.r.id)}" class="unit trow"><div class="grow"><div class="name">모의고사 · ${esc(mockLabel(x.r))}</div>
+  ${mk.length?`<div class="units">${mk.map(x=>`<button data-act="omr" data-v="${esc(x.r.id)}" class="unit trow"><div class="grow"><div class="name">${mockKind(x.r)} · ${esc(mockLabel(x.r))}</div>
       <div class="muted small tnum">${esc(mockScore(x.g))} · ${x.g.correct}/${x.g.total}문항${x.g.lt?` · 듣기 ${x.g.lc}/${x.g.lt} · 독해 ${x.g.rc}/${x.g.rt}`:""} · ${hm(x.h.at)} 제출</div>
       ${x.g.wrong.length?`<div class="small" style="color:var(--bad)">틀린 번호: ${x.g.wrong.join(", ")}</div>`:""}
       ${x.g.away?`<div class="small" style="color:var(--bad)"><b>⚠ ${awayTxt(x.g.away,x.g.awaySec||0)}${x.g.auto?" → 자동 제출":""}</b></div>`:""}</div><span class="badge ok">제출</span></button>`).join("")}</div>`:""}
@@ -819,13 +835,14 @@ function vHome(){
       <div class="chips" role="tablist">${SCHOOLS.map(x=>`<button class="chip" role="tab" data-act="school" data-v="${x.id}" aria-pressed="${!!sch&&sch.id===x.id}" aria-selected="${!!sch&&sch.id===x.id}">${esc(x.name)}</button>`).join("")}</div>
       ${sch?`<label class="lbl" style="margin-top:10px">학년 고르기</label><div class="chips" role="tablist">${[1,2,3].map(g=>`<button class="chip" role="tab" data-act="grade" data-v="${g}" aria-pressed="${gr===g}" aria-selected="${gr===g}">${esc(sch.name)}${g}</button>`).join("")}</div>${gr?"":`<p class="muted small">학년을 누르면 그 학년 내신 대비 자료가 나와요.</p>`}`:`<p class="muted small">학교를 누르면 그 학교 학년별 내신 대비 자료가 나와요.</p>`}</div>`:"";
     if(t==="naesin"&&(!sch||!gr))body=schoolBar;
-    else if(t==="naesin"&&!list.length)body=schoolBar+`<div class="panel"><div class="empty">${esc(sch.name)}${gr} 내신 대비 자료를 준비하고 있어요.<br>자료가 올라오면 여기에 나와요.</div></div>`;
+    else if(t==="naesin"&&!list.length)body=schoolBar+(naesinMockGrades(sch.id,gr).length?naesinMockBox(sch.id,gr):`<div class="panel"><div class="empty">${esc(sch.name)}${gr} 내신 대비 자료를 준비하고 있어요.<br>자료가 올라오면 여기에 나와요.</div></div>`+naesinMockBox(sch.id,gr));
     else body=schoolBar+`<div class="panel">
       <label class="lbl" for="bk">${t==="naesin"?esc(sch.name)+gr+" 자료 고르기":"내 "+TYPES[t]+" 교재 고르기"}</label>
       ${!list.length?`<div class="empty">등록된 ${TYPES[t]} 교재가 없어요. 원장님께 말씀드려 주세요.</div>`
         :`<select id="bk" data-act="book">${list.map(x=>`<option value="${esc(x.id)}" ${x.id===sel?"selected":""}>${esc(x.name)}</option>`).join("")}</select>`}
     </div>
     ${b&&b.listen?b.units.map(u=>`<div class="panel"><p class="muted small" style="margin:0 0 6px">${esc(u.name)}</p><audio controls preload="none" controlsList="nodownload" playsinline src="${esc(u.audio)}" style="width:100%"></audio></div>`).join(""):b?`<div class="units">${b.units.map(u=>{const key=b.id+"/"+u.id;return `<button class="unit" data-act="unit" data-v="${esc(u.id)}"><span class="name">${esc(u.name)}</span><span class="cnt">${t==="vocab"?unitCount(u)+"단어":Math.min(pickOf(t,b),unitCount(u))+"문항"}</span>${unitBadge(key,t)}</button>`}).join("")}</div>`:""}
+    ${t==="naesin"?naesinMockBox(sch.id,gr):""}
     ${t==="vocab"?(()=>{const n=wrongBook().length;return `<button class="wide" data-act="tab" data-v="wrong">내 오답 단어장 <span class="badge ${n?"bad":"none"}">${n}개</span></button>`})():""}`;
   }
   const tn=todayGroups().length;
@@ -1296,8 +1313,8 @@ app.addEventListener("click",async e=>{
     case "syncnow":sync();break;
     case "mgrade":S.sel.mockGrade=v;lsSet(stuKey("sel"),S.sel);lsSet(stuKey("selAt"),Date.now());render();break;
     case "omr":{if(!MOCK){try{await loadMock()}catch(err){toast("모의고사를 불러오지 못했어요");return}}const r=mockRound(v);if(!r||!r.n)return;
-      if(r.g!==S.sel.mockGrade){S.sel.mockGrade=r.g}S.omr={id:v,confirm:false};if(!mockRec(r))omrTouch(r);S.view="omr";render();window.scrollTo(0,0);break;}
-    case "mockback":S.tab="mock";S.view="home";render();window.scrollTo(0,0);break;
+      if(r.naesin){const G=mockG(r.g);S.sel.naesinSchool=G.school;S.sel.naesinGrade=Number(G.grade)}else if(r.g!==S.sel.mockGrade){S.sel.mockGrade=r.g}S.omr={id:v,confirm:false};if(!mockRec(r))omrTouch(r);S.view="omr";render();window.scrollTo(0,0);break;}
+    case "mockback":{const r=mockRound(S.omr&&S.omr.id);S.tab=r&&r.naesin?"naesin":"mock";S.view="home";}render();window.scrollTo(0,0);break;
     case "mbub":{const r=mockRound(S.omr&&S.omr.id);if(!r||mockRec(r))return;const a=mockDraft(r),q=Number(el.dataset.q),k=Number(v);
       a[q]=a[q]===k?0:k;lsSet(stuKey("mockans_"+r.id),a);omrTouch(r);S.omr.confirm=false;render();break;}
     case "mockask":S.omr.confirm=true;render();setTimeout(()=>{const p=document.querySelector('[data-act="mocksend"]');if(p)p.scrollIntoView({block:"center"})},30);break;
