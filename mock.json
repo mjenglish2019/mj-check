@@ -578,6 +578,7 @@
    }
   },
   "garak-m2": {
+   "hidden":true,
    "naesin": true,
    "school": "garak-m",
    "grade": 2,
@@ -742,6 +743,7 @@
    }
   },
   "haenuri2": {
+   "hidden":true,
    "naesin": true,
    "school": "haenuri",
    "grade": 2,

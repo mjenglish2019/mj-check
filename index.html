@@ -224,7 +224,8 @@ function groupLog(log){
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function shuffle(a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function books(t){return (S.content.books||[]).filter(b=>b.type===t)}
-function booksFor(t){return t==="naesin"?books(t).filter(b=>b.school===S.sel.naesinSchool&&Number(b.grade)===Number(S.sel.naesinGrade)):books(t)}
+/* content.json 교재에 hidden:true를 넣으면 학생 목록에서만 안 보임(기록·교재 파일은 그대로) */
+function booksFor(t){const l=books(t).filter(b=>!b.hidden);return t==="naesin"?l.filter(b=>b.school===S.sel.naesinSchool&&Number(b.grade)===Number(S.sel.naesinGrade)):l}
 function findBook(id){return S.full[id]||(S.content.books||[]).find(b=>b.id===id)}
 /* 시험마다 뽑는 문항 수: 문법 20(은행 전부, 순서만 랜덤), 독해 10(지문당 10문항 전부) — 2026-10-12 원장님 결정 */
 const PICK_BY={grammar:10,reading:3,naesin:20};
@@ -234,7 +235,7 @@ const MAXRETRY=3;
 function maxR(id){const b=id&&findBook(id);return (b&&b.retry)||MAXRETRY}
 function shufCh(items,bookId){const b=bookId&&findBook(bookId);if(!b||!b.shufChoices)return items;return items.map(x=>{if(!x.choices||x.kind==="fill")return x;const a=x.choices[x.answer],ch=shuffle(x.choices.slice());return Object.assign({},x,{choices:ch,answer:ch.indexOf(a)})})}
 /* 앱 버전 표시·자동 새로고침 (2026-10-15): 홈 화면 맨 아래 작은 글씨. 앱이 켜진 채로 새 버전이 올라오면 홈 화면으로 돌아올 때 새로고침 */
-const BUILD="2026-12-04a";
+const BUILD="2026-12-20a";
 async function checkBuild(){try{const r=await fetch("index.html?b="+Date.now(),{cache:"no-store"});const t=await r.text();const m=t.match(/const BUILD="([^"]+)"/);
   if(m&&m[1]!==BUILD&&S.view!=="quiz"&&S.view!=="cards"&&S.view!=="diary"&&S.view!=="omr"){toast("새 버전으로 바꿔요");setTimeout(()=>location.reload(),900)}}catch(e){}}
 /* 화면 이탈 기록 (2026-10-13): 시험 중 다른 앱·홈 화면으로 나가면 횟수·시간을 남김. 1초 미만은 무시 */
@@ -520,7 +521,7 @@ function mockKeyArr(s){const C={"①":1,"②":2,"③":3,"④":4,"⑤":5},a=[];fo
    내신 탭(그 학교·학년)에 회차 목록이 나옴. 회차마다 pts:[문항별 배점]을 주면 배점 합으로 채점(학교 시험처럼 문항마다 3·4·5점). */
 function mockG(g){return (MOCK&&(MOCK.grades||{})[g])||null}
 function mockIsN(g){const G=mockG(g);return !!(G&&G.naesin)}
-function naesinMockGrades(school,grade){if(!MOCK)return [];return Object.keys(MOCK.grades||{}).filter(k=>{const G=MOCK.grades[k];return G&&G.naesin&&G.school===school&&Number(G.grade)===Number(grade)})}
+function naesinMockGrades(school,grade){if(!MOCK)return [];return Object.keys(MOCK.grades||{}).filter(k=>{const G=MOCK.grades[k];return G&&G.naesin&&!G.hidden&&G.school===school&&Number(G.grade)===Number(grade)})}
 function mockGradeName(g){const x=MOCK_GRADES.find(y=>y[0]===g);if(x)return x[1];const G=mockG(g);return G&&G.name?G.name:g}
 function mockRounds(g){const G=MOCK&&(MOCK.grades||{})[g];const out=[];
   const last=G&&G.naesin?Object.keys(G.rounds||{}).map(Number).filter(x=>x>0).reduce((a,x)=>Math.max(a,x),0):16;
